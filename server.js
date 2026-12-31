@@ -1,11 +1,28 @@
-// CyberNexus backend: zero dependencies, Node 18+. Run with: npm start
+// CyberNexus backend: zero runtime dependencies, Node 18+. Run with: npm start
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), tls = require('tls');
 const dns = require('dns').promises;
 
 const PORT = process.env.PORT || 3000;
-const HOST = process.env.HOST || '0.0.0.0'; // local only by default
-const PUB = path.join(__dirname, 'Public');
-const MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml'};
+const HOST = process.env.HOST || '0.0.0.0';
+const DIST = path.join(__dirname, 'dist');
+const LEGACY_PUB = path.join(__dirname, 'Public');
+const PUB = fs.existsSync(DIST) ? DIST : LEGACY_PUB;
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.map': 'application/json',
+};
 const err = (code, msg) => Object.assign(new Error(msg), {code});
 
 /* ---- SSRF guard: only ever connect to public internet addresses ---- */
@@ -77,7 +94,7 @@ const hdr = async (q) => {
   let u;
   try { u = new URL(/^https?:\/\//i.test(q.url) ? q.url : 'https://' + q.url); } catch { throw err(400, 'Enter a valid URL.'); }
   let res;
-  for (let i = 0; i < 4; i++) { // follow up to 3 redirects, re-checking every hop
+  for (let i = 0; i < 4; i++) {
     await safeHost(u.hostname);
     res = await fetch(u, {redirect: 'manual', signal: AbortSignal.timeout(8000), headers: {'user-agent': 'CyberNexus-HeaderCheck/1.0'}})
       .catch((e) => { throw err(502, 'Request failed: ' + e.message); });
@@ -96,7 +113,7 @@ const hdr = async (q) => {
   return {status: res.status, finalUrl: u.href, score, grade, checks, leaks};
 };
 
-/* ---- 5. WHOIS via RDAP (tries rdap.org first, then the registry's own server from the IANA bootstrap) ---- */
+/* ---- 5. WHOIS via RDAP ---- */
 const RDAP_HEADERS = {accept: 'application/rdap+json, application/json', 'user-agent': 'Mozilla/5.0 (compatible; CyberNexus/1.0)'};
 let bootstrap = null;
 async function registryUrl(domain) {
@@ -141,7 +158,7 @@ const rdap = async (q) => {
   };
 };
 
-/* ---- 6. File reputation (hash lookup on VirusTotal; the file itself never reaches this server) ---- */
+/* ---- 6. File reputation (VirusTotal SHA-256 lookup) ---- */
 const fileRep = async (q) => {
   const h = String(q.hash || '').toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(h)) throw err(400, 'Expected a SHA-256 hash.');
@@ -155,7 +172,7 @@ const fileRep = async (q) => {
   return {hash: h, found: true, stats: a.last_analysis_stats, names: (a.names || []).slice(0, 3), type: a.type_description, size: a.size};
 };
 
-/* ---- Server: tiny rate limiter, API router, static files ---- */
+/* ---- Server: rate limiter, API router, static files + SPA fallback ---- */
 const API = {ssl, dns: dnsq, headers: hdr, whois: rdap, file: fileRep};
 const hits = new Map();
 http.createServer(async (req, res) => {
@@ -171,10 +188,27 @@ http.createServer(async (req, res) => {
     catch (e) { typeof e.code === 'number' ? send(e.code, {error: e.message}) : (console.error(e), send(500, {error: 'Server error.'})); }
     return;
   }
-  const p = path.join(PUB, path.normalize(u.pathname === '/' ? 'index.html' : u.pathname));
-  if (!p.startsWith(PUB)) { res.writeHead(403); return res.end('Forbidden'); }
+  const activeRoot = fs.existsSync(DIST) ? DIST : LEGACY_PUB;
+  let pathname = u.pathname;
+  try { pathname = decodeURIComponent(pathname); } catch { res.writeHead(400); return res.end('Bad request'); }
+  const rel = path.normalize(pathname === '/' ? 'index.html' : pathname);
+  let p = path.join(activeRoot, rel);
+  if (!p.startsWith(activeRoot)) { res.writeHead(403); return res.end('Forbidden'); }
   fs.readFile(p, (e, d) => {
-    if (e) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, {'content-type': MIME[path.extname(p)] || 'application/octet-stream'}); res.end(d);
+    if (e) {
+      // SPA fallback for extension-less routes
+      if (!path.extname(rel)) {
+        const fallback = path.join(activeRoot, 'index.html');
+        fs.readFile(fallback, (fe, fd) => {
+          if (fe) { res.writeHead(404); return res.end('Not found'); }
+          res.writeHead(200, {'content-type': MIME['.html']});
+          res.end(fd);
+        });
+        return;
+      }
+      res.writeHead(404); return res.end('Not found');
+    }
+    res.writeHead(200, {'content-type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream'});
+    res.end(d);
   });
-}).listen(PORT, HOST, () => console.log('CyberNexus running at http://' + HOST + ':' + PORT));
+}).listen(PORT, HOST, () => console.log('CyberNexus running at http://' + HOST + ':' + PORT + ' (serving ' + path.basename(PUB) + '/)'));
