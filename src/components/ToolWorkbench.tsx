@@ -335,7 +335,8 @@ export const ToolWorkbench: React.FC<ToolWorkbenchProps> = ({
     onAgentStateChange?.("analyzing");
     try {
       const data = await apiFetch<T>(endpoint, params);
-      onAgentStateChange?.(onSuccess(data));
+      const nextState = onSuccess(data);
+      onAgentStateChange?.(nextState);
     } catch (e) {
       setApiError(e instanceof Error ? e.message : "Check failed.");
       onAgentStateChange?.("bad");
@@ -688,7 +689,12 @@ export const ToolWorkbench: React.FC<ToolWorkbenchProps> = ({
                         ["Protocol", sslResult.protocol],
                         ["Cipher", sslResult.cipher],
                         ["Key size", sslResult.bits ? `${sslResult.bits} bits` : undefined],
-                        ["Alt names", sslResult.san.slice(0, 6).join("\n")],
+                        [
+                          "Alt names",
+                          sslResult.san.length > 6
+                            ? `${sslResult.san.slice(0, 6).join("\n")}\n+${sslResult.san.length - 6} more`
+                            : sslResult.san.join("\n"),
+                        ],
                         ["SHA-256", sslResult.fingerprint],
                         ["Server IP", sslResult.ip],
                       ]}

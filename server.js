@@ -69,7 +69,17 @@ const ssl = async (q) => {
 /* ---- 2. DNS ---- */
 const R = new dns.Resolver(); R.setServers(['1.1.1.1', '8.8.8.8']);
 const TYPES = {A: 'resolve4', AAAA: 'resolve6', MX: 'resolveMx', NS: 'resolveNs', TXT: 'resolveTxt', CNAME: 'resolveCname', SOA: 'resolveSoa', CAA: 'resolveCaa'};
-const fmt = (x) => typeof x === 'string' ? x : Array.isArray(x) ? x.join('') : x.exchange ? x.priority + ' ' + x.exchange : x.nsname ? x.nsname + ' ' + x.hostmaster + ' serial ' + x.serial : JSON.stringify(x);
+const fmt = (x) => {
+  if (typeof x === 'string') return x;
+  if (Array.isArray(x)) return x.join('');
+  if ('exchange' in x) return x.exchange ? `${x.priority} ${x.exchange}` : `${x.priority} . (no mail accepted)`;
+  if (x.type === 'CAA' || ('critical' in x && (x.issue || x.issuewild || x.iodef))) {
+    const tag = ['issue', 'issuewild', 'iodef', 'contactemail', 'contactphone'].find((k) => x[k]);
+    return tag ? `${x.critical ?? 0} ${tag} "${x[tag]}"` : JSON.stringify(x);
+  }
+  if (x.nsname) return `${x.nsname} ${x.hostmaster} serial ${x.serial}`;
+  return JSON.stringify(x);
+};
 const dnsq = async (q) => {
   const name = String(q.name || '').trim().toLowerCase().replace(/\.$/, '');
   if (!/^[a-z0-9.-]{1,253}$/.test(name) || !name.includes('.')) throw err(400, 'Enter a domain like example.com.');
