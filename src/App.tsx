@@ -7,9 +7,13 @@ import {
   Moon,
   Plus,
   Minus,
+  BookOpen,
+  HelpCircle,
 } from "lucide-react";
 import { HeroScrollShowcase } from "@/components/HeroScrollShowcase";
 import { TOOLS } from "@/components/ToolWorkbench";
+import { GlassFilter, GlassDock, GlassButton } from "@/components/ui/liquid-glass";
+import { LiquidGlassTabBar } from "@/components/ui/liquid-glass-tab-bar";
 import { type ToolId } from "@/lib/security-tools";
 
 const WHY_CARDS = [
@@ -104,18 +108,52 @@ export default function App() {
   const [dark, setDark] = useState(true);
   const [activeTool, setActiveTool] = useState<ToolId>("url");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [navTab, setNavTab] = useState(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  // Keep the floating Liquid Glass Tab Bar synced with scroll position
+  useEffect(() => {
+    const sections = ["tools", "learn", "faq"];
+    const elements = sections
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (!elements.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]) {
+          const idx = sections.indexOf(visible[0].target.id);
+          if (idx !== -1) setNavTab(idx);
+        }
+      },
+      { rootMargin: "-25% 0px -45% 0px", threshold: [0.1, 0.3, 0.6] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  const handleTabBarChange = (idx: number) => {
+    setNavTab(idx);
+    const targetId = ["tools", "learn", "faq"][idx];
+    document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const jumpToTool = (id: ToolId) => {
     setActiveTool(id);
+    setNavTab(0);
     document.getElementById("tools")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (
     <div id="top" className="min-h-screen bg-background text-foreground transition-colors duration-300">
+      <GlassFilter />
       {/* Sticky Glass Navbar */}
       <header className="sticky top-3 z-50 mx-3 flex items-center justify-between gap-4 rounded-full border border-border/60 bg-background/75 px-3 py-2 backdrop-blur-xl sm:mx-5 sm:px-4">
         <a href="#top" className="flex items-center gap-2.5 font-display text-[17px] font-extrabold tracking-tight">
@@ -161,7 +199,7 @@ export default function App() {
 
       {/* Centered Editorial Hero */}
       <main>
-        <section className="mx-auto flex max-w-5xl flex-col items-center justify-center px-5 pb-12 pt-12 text-center sm:pb-14 sm:pt-20 md:pt-24">
+        <section className="mx-auto flex max-w-5xl flex-col items-center justify-center px-5 pb-10 pt-8 text-center sm:pb-12 sm:pt-14 md:pt-16">
           <motion.p
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -205,15 +243,36 @@ export default function App() {
             >
               Check a link <ArrowUpRight className="h-4 w-4" />
             </button>
-            <a
+            <GlassButton
               href="#why"
-              className="inline-flex h-12 items-center rounded-full border border-border px-5 text-sm font-medium text-foreground/85 transition hover:bg-secondary"
+              className="h-12 px-5 text-sm font-medium text-foreground/90"
             >
               Explore features
-            </a>
+            </GlassButton>
           </motion.div>
 
-          <div className="mt-10 grid w-full max-w-sm grid-cols-3 gap-4 sm:mt-12 sm:flex sm:w-auto sm:max-w-none sm:justify-center sm:gap-16">
+          {/* Liquid Glass Quick-Launch Tool Dock */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.3 }}
+            className="mt-9 flex max-w-full flex-col items-center gap-2.5"
+          >
+            <GlassDock
+              className="max-w-full"
+              icons={TOOLS.map((tool) => ({
+                icon: tool.icon,
+                alt: `${tool.label} — ${tool.shortDesc}`,
+                active: activeTool === tool.id,
+                onClick: () => jumpToTool(tool.id),
+              }))}
+            />
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-muted-foreground">
+              Quick launch · {TOOLS.find((t) => t.id === activeTool)?.label}
+            </span>
+          </motion.div>
+
+          <div className="mt-8 grid w-full max-w-sm grid-cols-3 gap-4 sm:mt-9 sm:flex sm:w-auto sm:max-w-none sm:justify-center sm:gap-16">
             <div>
               <b className="block font-display text-3xl font-extrabold tracking-tight">9</b>
               <span className="text-xs text-muted-foreground">security tools</span>
@@ -361,7 +420,7 @@ export default function App() {
       </main>
 
       {/* Signature Split Footer */}
-      <footer className="mx-auto mt-20 grid max-w-[1440px] gap-4 px-3 pb-4 sm:mt-32 sm:px-5 lg:grid-cols-[minmax(320px,38%)_1fr]">
+      <footer className="mx-auto mt-20 grid max-w-[1440px] gap-4 px-3 pb-28 sm:mt-32 sm:px-5 lg:grid-cols-[minmax(320px,38%)_1fr]">
         <div className="flex flex-col justify-between gap-10 rounded-[26px] border border-border/60 cn-surface-card p-6 sm:gap-12 sm:p-10">
           <div>
             <a href="#top" className="flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight">
@@ -450,6 +509,18 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Floating Liquid Glass Tab Bar (Tools / Learn / FAQ) */}
+      <div className="pointer-events-none fixed bottom-5 left-0 right-0 z-40 flex justify-center px-4">
+        <div className="pointer-events-auto">
+          <LiquidGlassTabBar
+            labels={["Tools", "Learn", "FAQ"]}
+            icons={[Shield, BookOpen, HelpCircle]}
+            activeIndex={navTab}
+            onChange={handleTabBarChange}
+          />
+        </div>
+      </div>
     </div>
   );
 }
